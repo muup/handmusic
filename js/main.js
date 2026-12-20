@@ -316,6 +316,53 @@ function renderLoop() {
   }
 }
 
+// ─── CAMERA PICKER ───────────────────────────────────────────────────
+
+/**
+ * Enumerate connected webcams and (re)build the #camera-select dropdown.
+ * The "Default Camera" entry is always kept first, and the previous
+ * selection is preserved when that device is still attached.
+ * Note: device labels are only readable after camera permission has been
+ * granted, so this runs again once the stream starts.
+ */
+async function populateCameras() {
+  const select = document.getElementById('camera-select');
+  if (!select) return;
+
+  const previous = select.value;
+
+  // Rebuild the option list from scratch
+  select.innerHTML = '';
+  const defaultOpt = document.createElement('option');
+  defaultOpt.value = '';
+  defaultOpt.textContent = 'Default Camera';
+  select.appendChild(defaultOpt);
+
+  try {
+    if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cams = devices.filter(function (d) {
+        return d.kind === 'videoinput' && d.deviceId;
+      });
+      cams.forEach(function (d, i) {
+        const opt = document.createElement('option');
+        opt.value = d.deviceId;
+        opt.textContent = d.label || ('Camera ' + (i + 1));
+        select.appendChild(opt);
+      });
+    }
+  } catch (err) {
+    diagLog('Could not list cameras: ' + (err.message || err), 'warn');
+  }
+
+  // Keep the user's current choice if that device is still connected,
+  // otherwise fall back to the default camera
+  const stillThere = Array.prototype.some.call(select.options, function (o) {
+    return o.value === previous;
+  });
+  select.value = stillThere ? previous : '';
+}
+
 // ─── CAMERA INITIALISATION ───────────────────────────────────────────
 
 async function startCamera() {
@@ -375,6 +422,9 @@ async function startCamera() {
       requestAnimationFrame(sendLoop);
     }
     requestAnimationFrame(sendLoop);
+
+    // Permission granted → device labels are now readable; refresh picker
+    await populateCameras();
 
     document.getElementById('start-overlay').classList.add('hidden');
     statusBadge.textContent = '● LIVE';
