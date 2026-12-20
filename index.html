@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HandMusic – Play Music With Your Hands</title>
+  <meta name="description" content="A real-time hand gesture music instrument powered by your webcam. Control pitch, volume, reverb and more with your hands." />
+
+  <!-- System font (iOS SF Pro) — no remote request needed -->
+
+  <!-- App Styles -->
+  <link rel="stylesheet" href="css/style.css" />
+
+  <!-- MediaPipe Hands (local — offline capable) -->
+  <script src="assets/lib/camera_utils.js"></script>
+  <script src="assets/lib/control_utils.js"></script>
+  <script src="assets/lib/drawing_utils.js"></script>
+  <script src="assets/lib/hands/hands.js"></script>
+</head>
+<body>
+
+<canvas id="bg-canvas"></canvas>
+
+<div id="app">
+  <header>
+    <div class="logo">
+      <div class="logo-icon">🖐️</div>
+      <div class="logo-text">Hand<span>Music</span></div>
+    </div>
+    <div class="header-right">
+      <div class="badge badge-status" id="status-badge">● READY</div>
+      <div class="badge badge-note" id="note-badge">–</div>
+      <button id="diag-btn" title="System Diagnostics & Camera Test">🔍</button>
+      <button id="fullscreen-btn" title="Toggle Fullscreen">⛶</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="video-section">
+      <video id="input-video" playsinline></video>
+      <canvas id="output-canvas"></canvas>
+
+      <div id="pitch-ruler"></div>
+
+      <div id="vol-bar-wrap">
+        <div id="vol-bar-fill"></div>
+      </div>
+
+      <div id="start-overlay">
+        <div class="start-icon">🎵</div>
+        <div class="start-title">Play Music With Your Hands</div>
+        <div class="start-sub">Your webcam tracks your hands in real time. Move and gesture to control pitch, volume, and effects — no controller needed.</div>
+        <div class="camera-picker">
+          <label class="camera-label" for="camera-select">📷 Select Camera</label>
+          <select id="camera-select">
+            <option value="">Default Camera</option>
+          </select>
+        </div>
+        <div id="error-banner" class="error-banner hidden"></div>
+        <button id="start-btn">🎬 Start Camera</button>
+      </div>
+
+      <!-- Diagnostic Drawer -->
+      <div id="diag-drawer" class="diag-drawer hidden">
+        <div class="diag-header">
+          <div class="diag-title">🔍 System Diagnostics</div>
+          <button id="diag-close-btn" class="diag-close">✕</button>
+        </div>
+        <div class="diag-grid">
+          <div class="diag-item">
+            <span class="diag-label">📷 Camera Device:</span>
+            <span id="diag-cam-status" class="diag-val pending">Checking...</span>
+          </div>
+          <div class="diag-item">
+            <span class="diag-label">🔒 Permissions:</span>
+            <span id="diag-perm-status" class="diag-val pending">Checking...</span>
+          </div>
+          <div class="diag-item">
+            <span class="diag-label">🎞️ Video Stream:</span>
+            <span id="diag-stream-status" class="diag-val pending">Inactive</span>
+          </div>
+          <div class="diag-item">
+            <span class="diag-label">🖐️ MediaPipe WASM:</span>
+            <span id="diag-wasm-status" class="diag-val pending">Ready</span>
+          </div>
+          <div class="diag-item">
+            <span class="diag-label">🔊 Web Audio:</span>
+            <span id="diag-audio-status" class="diag-val pending">Ready</span>
+          </div>
+        </div>
+        <div class="diag-console-header">📋 Diagnostic Log:</div>
+        <div id="diag-console" class="diag-console"></div>
+        <div class="diag-actions">
+          <button id="diag-retest-btn" class="diag-btn-action">🔄 Re-Detect & Test Feed</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="side-panel">
+      <div class="panel-card">
+        <div class="card-title">🎵 Scale / Key</div>
+        <div class="scale-grid" id="scale-grid">
+          <button class="scale-btn active" data-scale="major">Major</button>
+          <button class="scale-btn" data-scale="minor">Minor</button>
+          <button class="scale-btn" data-scale="pentatonic">Penta</button>
+          <button class="scale-btn" data-scale="blues">Blues</button>
+          <button class="scale-btn" data-scale="dorian">Dorian</button>
+          <button class="scale-btn" data-scale="chromatic">Chroma</button>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="card-title">🔊 Oscillator</div>
+        <div class="wave-grid" id="wave-grid">
+          <button class="wave-btn active" data-wave="sine">Sine</button>
+          <button class="wave-btn" data-wave="triangle">Tri</button>
+          <button class="wave-btn" data-wave="sawtooth">Saw</button>
+          <button class="wave-btn" data-wave="square">Sqr</button>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="card-title">📊 Live Parameters</div>
+        <div class="params-grid">
+          <div class="param-row">
+            <div class="param-label">Pitch</div>
+            <div class="param-bar-bg">            <div class="param-bar-fill" id="bar-pitch" style="width:50%;background:linear-gradient(90deg,#007AFF,#5856D6)"></div></div>
+            <div class="param-val" id="val-pitch">–</div>
+          </div>
+          <div class="param-row">
+            <div class="param-label">Volume</div>
+            <div class="param-bar-bg">            <div class="param-bar-fill" id="bar-vol" style="width:50%;background:linear-gradient(90deg,#34C759,#30D158)"></div></div>
+            <div class="param-val" id="val-vol">–</div>
+          </div>
+          <div class="param-row">
+            <div class="param-label">Filter</div>
+            <div class="param-bar-bg">            <div class="param-bar-fill" id="bar-filter" style="width:30%;background:linear-gradient(90deg,#FF9500,#FFCC00)"></div></div>
+            <div class="param-val" id="val-filter">–</div>
+          </div>
+          <div class="param-row">
+            <div class="param-label">Reverb</div>
+            <div class="param-bar-bg">            <div class="param-bar-fill" id="bar-reverb" style="width:20%;background:linear-gradient(90deg,#AF52DE,#BF5AF2)"></div></div>
+            <div class="param-val" id="val-reverb">–</div>
+          </div>
+          <div class="param-row">
+            <div class="param-label">Vibrato</div>
+            <div class="param-bar-bg">            <div class="param-bar-fill" id="bar-vibrato" style="width:0%;background:linear-gradient(90deg,#FF3B30,#FF6961)"></div></div>
+            <div class="param-val" id="val-vibrato">–</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="card-title">〰️ Waveform</div>
+        <canvas id="viz-canvas"></canvas>
+      </div>
+
+      <div class="panel-card">
+        <div class="card-title">🤝 Gesture Guide</div>
+        <div class="gesture-list">
+          <div class="gesture-item">
+            <div class="gesture-icon">🤚</div>
+            <div class="gesture-desc">
+              <div class="gesture-name">Left Hand Height</div>
+              <div class="gesture-action">Controls pitch / note</div>
+            </div>
+          </div>
+          <div class="gesture-item">
+            <div class="gesture-icon">✋</div>
+            <div class="gesture-desc">
+              <div class="gesture-name">Right Hand Height</div>
+              <div class="gesture-action">Controls volume</div>
+            </div>
+          </div>
+          <div class="gesture-item">
+            <div class="gesture-icon">🖐️</div>
+            <div class="gesture-desc">
+              <div class="gesture-name">Finger Spread (Left)</div>
+              <div class="gesture-action">Filter cutoff / tone brightness</div>
+            </div>
+          </div>
+          <div class="gesture-item">
+            <div class="gesture-icon">🖐️</div>
+            <div class="gesture-desc">
+              <div class="gesture-name">Finger Spread (Right)</div>
+              <div class="gesture-action">Reverb wet amount</div>
+            </div>
+          </div>
+          <div class="gesture-item">
+            <div class="gesture-icon">🤏</div>
+            <div class="gesture-desc">
+              <div class="gesture-name">Pinch (Left Index+Thumb)</div>
+              <div class="gesture-action">Vibrato intensity</div>
+            </div>
+          </div>
+          <div class="gesture-item">
+            <div class="gesture-icon">✊</div>
+            <div class="gesture-desc">
+              <div class="gesture-name">Fist (Right Hand)</div>
+              <div class="gesture-action">Mutes sound</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <span>HandMusic</span>
+    <div class="footer-dot"></div>
+    <span>MediaPipe + Web Audio API</span>
+    <div class="footer-dot"></div>
+    <span>Real-time hand tracking</span>
+  </footer>
+</div>
+
+<!-- App Scripts (order matters — each file depends on the ones above it) -->
+<script src="js/scales.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/background.js"></script>
+<script src="js/gestures.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/visualizer.js"></script>
+<script src="js/main.js"></script>
+
+</body>
+</html>

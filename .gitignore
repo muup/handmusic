@@ -1,0 +1,10 @@
+node_modules/
+dist/
+HandMusic-Portable-Folder/
+*.exe
+.env
+.env.*
+*.log
+desktop.ini
+.DS_Store
+Thumbs.db
