@@ -49,7 +49,12 @@ html, body {
   display: grid;
   grid-template-rows: auto 1fr auto;
   height: 100vh;
+  height: 100dvh; /* real viewport height — accounts for mobile URL bars */
   padding: 14px;
+  padding-top:    max(14px, env(safe-area-inset-top));
+  padding-right:  max(14px, env(safe-area-inset-right));
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
+  padding-left:   max(14px, env(safe-area-inset-left));
   gap: 10px;
 }
 
@@ -213,21 +218,23 @@ header {
   border-radius: var(--radius-md);
   padding: 12px 16px; color: var(--danger);
   font-size: 13px; font-weight: 500; line-height: 1.5;
-  text-align: center; max-width: 360px;
+  text-align: center; max-width: min(360px, 88vw);
 }
 .error-banner.hidden { display: none; }
 
 /* ── Main grid ───────────────────────────────────────────────────── */
 main {
   display: grid;
-  grid-template-columns: 1fr 268px;
+  grid-template-columns: minmax(0, 1fr) clamp(240px, 24vw, 300px);
   gap: 10px;
   overflow: hidden;
+  min-height: 0;
 }
 
 /* ── Camera / canvas area ────────────────────────────────────────── */
 #video-section {
   position: relative;
+  min-height: 0;
   border-radius: var(--radius-lg);
   overflow: hidden;
   background: #000;
@@ -287,7 +294,9 @@ main {
   position: absolute; inset: 0;
   display: flex; flex-direction: column;
   align-items: center; justify-content: center;
-  gap: 18px;
+  gap: clamp(10px, 2.5vh, 18px);
+  padding: 16px;
+  overflow-y: auto;
   background: rgba(242,242,247,0.88);
   backdrop-filter: blur(24px) saturate(1.6);
   -webkit-backdrop-filter: blur(24px) saturate(1.6);
@@ -309,7 +318,7 @@ main {
 }
 .start-sub {
   font-size: 14px; color: var(--text-dim);
-  text-align: center; max-width: 320px; line-height: 1.6;
+  text-align: center; max-width: min(320px, 86vw); line-height: 1.6;
 }
 
 #start-btn {
@@ -346,7 +355,8 @@ main {
   font-family: -apple-system, 'SF Pro Text', sans-serif;
   font-size: 14px; font-weight: 500;
   cursor: pointer;
-  min-width: 240px;
+  width: min(240px, 84vw);
+  min-width: 0;
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
   box-shadow: var(--shadow-sm);
@@ -359,6 +369,7 @@ main {
 /* ── Side panel ──────────────────────────────────────────────────── */
 #side-panel {
   display: flex; flex-direction: column; gap: 8px;
+  min-height: 0;
   overflow-y: auto; overflow-x: hidden;
 }
 #side-panel::-webkit-scrollbar { width: 3px; }
@@ -468,8 +479,78 @@ footer {
 .footer-dot { width: 3px; height: 3px; border-radius: 50%; background: var(--text-q); }
 
 /* ── Responsive ──────────────────────────────────────────────────── */
+/* ── Touch niceties (any device) ──────────────────────────────── */
+button, select {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ── Tablets & phones: stack layout, tray-style side panel ────── */
 @media (max-width: 900px) {
-  main { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
-  #side-panel { flex-direction: row; flex-wrap: wrap; overflow-y: visible; overflow-x: auto; }
-  .panel-card { min-width: 190px; flex: 1; }
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  #app { gap: 8px; }
+  footer { display: none; } /* reclaim vertical space on small screens */
+
+  /* Side panel becomes a single swipeable tray under the camera */
+  #side-panel {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    gap: 8px;
+    padding-bottom: 2px;
+  }
+  #side-panel .panel-card { flex: 0 0 auto; min-width: 180px; }
+  #side-panel .gesture-list {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 12px;
+    padding-bottom: 2px;
+  }
+  #side-panel .gesture-item { flex: 0 0 auto; min-width: 132px; }
+  .params-grid { gap: 5px; }
+}
+
+/* ── Phones (portrait) ────────────────────────────────────────── */
+@media (max-width: 560px) {
+  #app {
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+    gap: 6px;
+  }
+  header { padding: 0 2px; }
+  .logo { gap: 7px; }
+  .logo-icon { width: 30px; height: 30px; font-size: 15px; border-radius: 8px; box-shadow: none; }
+  .logo-text { font-size: 16px; }
+  .header-right { gap: 5px; }
+  .badge { padding: 3px 8px; font-size: 10px; }
+  .badge-note { min-width: 54px; font-size: 12px; }
+  #fullscreen-btn, #diag-btn { width: 30px; height: 30px; font-size: 13px; }
+
+  .start-icon { font-size: 44px; }
+  .start-title { font-size: 20px; }
+  .start-sub { font-size: 13px; }
+  #start-btn { padding: 12px 26px; font-size: 15px; }
+
+  #pitch-ruler { width: 40px; font-size: 8.5px; padding: 8px 2px; }
+  #side-panel .panel-card { min-width: 168px; }
+  .panel-card { padding: 10px 11px; }
+}
+
+/* ── Short viewports (landscape phones, small windows) ────────── */
+@media (max-height: 500px) {
+  footer { display: none; }
+}
+
+@media (max-height: 500px) and (max-width: 900px) {
+  .logo-text { display: none; }
+  #start-overlay { gap: 8px; padding: 10px; }
+  .start-icon { font-size: 32px; animation: none; }
+  .start-title { font-size: 17px; }
+  .start-sub { display: none; }
+  .camera-label { font-size: 11px; }
+  #start-btn { padding: 10px 22px; font-size: 14px; }
+  .error-banner { padding: 8px 12px; font-size: 12px; }
 }

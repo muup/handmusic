@@ -72,7 +72,7 @@ No build step or npm install required.
 
 1. **Clone or download** this folder.
 2. Open `index.html` directly in **Google Chrome** (or any Chromium-based browser).
-3. Click **🎬 Start Camera** and allow webcam access.
+3. Allow camera access — the app requests permission automatically on load. (If your browser requires a tap first, click **🎬 Start Camera** and the prompt appears right away.)
 4. Move your hands in front of the camera to make music!
 
 > **Note:** The app must be served over `http://localhost` or `https://` for camera access in some browsers. You can use any simple static server, e.g.:

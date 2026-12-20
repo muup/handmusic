@@ -40,6 +40,9 @@ async function buildImpulse(ctx, duration, decay) {
 async function initAudio() {
   if (audioCtx) return;
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  // If we're outside a user gesture (auto-start), try to unlock now;
+  // browsers that require a gesture leave it suspended until first touch.
+  if (audioCtx.state === 'suspended') audioCtx.resume().catch(function () {});
 
   analyser = audioCtx.createAnalyser();
   analyser.fftSize = 512;

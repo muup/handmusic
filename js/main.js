@@ -11,8 +11,13 @@
 const videoEl      = document.getElementById('input-video');
 const outputCanvas = document.getElementById('output-canvas');
 const canvasCtx    = outputCanvas.getContext('2d');
+const startBtn     = document.getElementById('start-btn');
 
 let currentNoteName = '–';
+
+// Camera lifecycle: idle → starting → live (or error → retry)
+let cameraState = 'idle';
+const START_BTN_LABEL = startBtn ? startBtn.textContent.trim() : '🎬 Start Camera';
 
 // ─── HAND SKELETON RENDERER ──────────────────────────────────────────
 
@@ -366,42 +371,37 @@ async function populateCameras() {
 // ─── CAMERA INITIALISATION ───────────────────────────────────────────
 
 async function startCamera() {
-  await initAudio();
+  // Ignore repeat taps while starting, or once the camera is already live
+  if (cameraState === 'starting' || cameraState === 'live') return;
+  cameraState = 'starting';
 
-  const statusBadge  = document.getElementById('status-badge');
-  const selectedId   = document.getElementById('camera-select').value;
+  const statusBadge = document.getElementById('status-badge');
   statusBadge.textContent = '● LOADING';
   statusBadge.style.color = '#f59e0b';
-
-  const hands = new Hands({
-    locateFile: function (file) {
-      return 'assets/lib/hands/' + file;
-    },
-  });
-
-  hands.setOptions({
-    maxNumHands:            2,
-    modelComplexity:        1,
-    minDetectionConfidence: 0.6,
-    minTrackingConfidence:  0.5,
-  });
-
-  hands.onResults(onResults);
+  if (startBtn) {
+    startBtn.disabled = true;
+    startBtn.textContent = '⏳ Requesting camera…';
+  }
 
   try {
-    const constraints = {
+    // 1) Request the camera FIRST — the browser's permission dialog
+    //    appears automatically the moment getUserMedia() runs.
+    const selectedId = document.getElementById('camera-select').value;
+    const stream = await navigator.mediaDevices.getUserMedia({
       video: {
         deviceId: selectedId ? { exact: selectedId } : undefined,
         width:  { ideal: 1280 },
         height: { ideal: 720 },
-      }
-    };
-    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      },
+    });
     videoEl.srcObject = stream;
-
+    videoEl.muted = true; // helps programmatic play() on iOS
     try {
       await videoEl.play();
     } catch (_) {}
+
+    // 2) Audio engine
+    await initAudio();
 
     outputCanvas.width  = videoEl.videoWidth  || 1280;
     outputCanvas.height = videoEl.videoHeight || 720;
@@ -409,23 +409,49 @@ async function startCamera() {
     // Start 60fps camera feed & hand overlay loop
     renderLoop();
 
-    // Send frames to MediaPipe
-    let isSending = false;
-    async function sendLoop() {
-      if (videoEl.videoWidth > 0 && !isSending) {
-        isSending = true;
-        try {
-          await hands.send({ image: videoEl });
-        } catch (_) {}
-        isSending = false;
+    // 3) MediaPipe hand tracking — non-fatal: if it fails to load the
+    //    camera preview still works, so report it instead of aborting.
+    try {
+      const hands = new Hands({
+        locateFile: function (file) {
+          return 'assets/lib/hands/' + file;
+        },
+      });
+
+      hands.setOptions({
+        maxNumHands:            2,
+        modelComplexity:        1,
+        minDetectionConfidence: 0.6,
+        minTrackingConfidence:  0.5,
+      });
+
+      hands.onResults(onResults);
+
+      // Send frames to MediaPipe
+      let isSending = false;
+      async function sendLoop() {
+        if (videoEl.videoWidth > 0 && !isSending) {
+          isSending = true;
+          try {
+            await hands.send({ image: videoEl });
+          } catch (_) {}
+          isSending = false;
+        }
+        requestAnimationFrame(sendLoop);
       }
       requestAnimationFrame(sendLoop);
+    } catch (mpErr) {
+      diagLog('MediaPipe Hands failed to initialise: ' + (mpErr.message || mpErr), 'fail');
+      const mpBanner = document.getElementById('error-banner');
+      mpBanner.textContent = '🖐️ Camera is live, but hand tracking failed to load — reload the page to retry.';
+      mpBanner.classList.remove('hidden');
     }
-    requestAnimationFrame(sendLoop);
 
     // Permission granted → device labels are now readable; refresh picker
     await populateCameras();
 
+    cameraState = 'live';
+    if (startBtn) startBtn.textContent = '✓ Camera Live';
     document.getElementById('start-overlay').classList.add('hidden');
     statusBadge.textContent = '● LIVE';
     statusBadge.style.color = '#34d399';
@@ -433,13 +459,34 @@ async function startCamera() {
     updateDiagItem('diag-stream-status', videoEl.videoWidth + 'x' + videoEl.videoHeight + ' @ Live', 'ok');
     updateDiagItem('diag-perm-status', 'Granted', 'ok');
   } catch (e) {
-    statusBadge.textContent = '● ERROR';
-    statusBadge.style.color = '#f87171';
+    console.error(e);
+    cameraState = 'error';
 
     let errDetail = 'Camera error: ' + (e.name || e.message || e);
     if (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError') {
-      errDetail = '🔒 Camera permission denied. Please allow camera access in Windows Settings or Electron permissions.';
-      updateDiagItem('diag-perm-status', 'Denied', 'fail');
+      let permState = null;
+      try {
+        permState = (await navigator.permissions.query({ name: 'camera' })).state;
+      } catch (_) {}
+      if (permState === 'denied') {
+        errDetail = '🔒 Camera access is blocked for this site. Allow the camera for this site in your browser settings, then reload the page.';
+        updateDiagItem('diag-perm-status', 'Denied', 'fail');
+      } else {
+        // Prompt dismissed (or this browser requires a tap first): not a
+        // hard failure — reset to a clean, tappable state instead.
+        cameraState = 'idle';
+        statusBadge.textContent = '● READY';
+        statusBadge.style.color = '';
+        if (startBtn) {
+          startBtn.disabled = false;
+          startBtn.textContent = START_BTN_LABEL;
+        }
+        const infoBanner = document.getElementById('error-banner');
+        infoBanner.textContent = '📷 Tap “Start Camera” to allow camera access — the permission prompt appears automatically.';
+        infoBanner.classList.remove('hidden');
+        diagLog('Camera permission not granted yet — waiting for the Start button.', 'warn');
+        return;
+      }
     } else if (e.name === 'NotFoundError' || e.name === 'DevicesNotFoundError') {
       errDetail = '📷 No camera found. Please plug in a webcam and click "Re-Detect & Test Feed".';
       updateDiagItem('diag-cam-status', 'None Found', 'fail');
@@ -448,12 +495,17 @@ async function startCamera() {
       updateDiagItem('diag-cam-status', 'In Use / Locked', 'fail');
     }
 
+    if (startBtn) {
+      startBtn.disabled = false;
+      startBtn.textContent = '🔄 Try Camera Again';
+    }
+    statusBadge.textContent = '● ERROR';
+    statusBadge.style.color = '#f87171';
     diagLog('ERROR starting camera: ' + errDetail, 'fail');
     const errBanner = document.getElementById('error-banner');
     errBanner.textContent = errDetail;
     errBanner.classList.remove('hidden');
     document.getElementById('diag-drawer').classList.remove('hidden');
-    console.error(e);
   }
 }
 
@@ -564,6 +616,54 @@ document.getElementById('diag-retest-btn').addEventListener('click', async () =>
 // Populate camera list as soon as the page loads
 populateCameras();
 runDiagnostics();
+
+// ── Automatic camera permission flow ─────────────────────────────────
+// • Already granted → start the camera immediately, no tap needed.
+// • Not decided yet → ask right away; the browser shows its permission
+//   dialog automatically. If the browser insists on a tap first (Safari),
+//   startCamera() falls back to the Start button cleanly.
+// • Blocked → show fix-it instructions in the banner.
+async function autoRequestCamera() {
+  try {
+    if (!navigator.permissions || !navigator.permissions.query) return;
+    const status = await navigator.permissions.query({ name: 'camera' });
+
+    if (status.state === 'granted') {
+      diagLog('Camera permission already granted — starting automatically.', 'ok');
+      await startCamera();
+    } else if (status.state === 'denied') {
+      const banner = document.getElementById('error-banner');
+      banner.textContent = '🔒 Camera access is blocked for this site. Allow the camera for this site in your browser settings, then reload the page.';
+      banner.classList.remove('hidden');
+    } else {
+      diagLog('Requesting camera permission automatically…');
+      await startCamera(); // triggers the permission prompt right now
+    }
+
+    // Keep up with permission changes made while the page is open
+    status.onchange = function () {
+      if (status.state === 'granted' && cameraState === 'idle') startCamera();
+      if (status.state === 'denied') {
+        const banner = document.getElementById('error-banner');
+        banner.textContent = '🔒 Camera access was blocked for this site.';
+        banner.classList.remove('hidden');
+      }
+    };
+  } catch (_) {
+    // Permissions API unsupported here — the Start button still works
+  }
+}
+autoRequestCamera();
+
+// Browsers keep the AudioContext suspended until a real user gesture;
+// resume it on the first interaction so audio works after auto-start.
+['pointerdown', 'touchstart', 'keydown'].forEach(function (ev) {
+  window.addEventListener(ev, function () {
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(function () {});
+    }
+  }, { passive: true });
+});
 
 document.querySelectorAll('.scale-btn').forEach(function (btn) {
   btn.addEventListener('click', function () {
